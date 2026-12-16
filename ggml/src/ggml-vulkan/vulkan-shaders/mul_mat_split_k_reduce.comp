@@ -20,9 +20,7 @@ layout (binding = 1) writeonly buffer D4 {vec4 data_d4[];};
 layout (push_constant) uniform parameter {
     uint ne;
     uint k_num;
-#ifdef DATA_D_BF16
     uint scale_ne0;
-#endif
 } p;
 
 #ifdef DATA_D_BF16

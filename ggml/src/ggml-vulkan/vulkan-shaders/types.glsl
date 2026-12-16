@@ -1046,10 +1046,21 @@ float bf16_to_fp32(uint32_t u)
     return uintBitsToFloat(u << 16);
 }
 
+vec2 bf16_to_fp32(uvec2 u)
+{
+    return uintBitsToFloat(u << 16);
+}
+
 vec4 bf16_to_fp32(uvec4 u)
 {
     return vec4(bf16_to_fp32(u.x), bf16_to_fp32(u.y), bf16_to_fp32(u.z), bf16_to_fp32(u.w));
 }
+
+#ifdef USE_NATIVE_BF16
+float bf16_to_fp32(bfloat16_t v) { return float(v); }
+vec2 bf16_to_fp32(bf16vec2 v) { return vec2(v); }
+vec4 bf16_to_fp32(bf16vec4 v) { return vec4(v); }
+#endif
 
 #if defined(DATA_A_BF16)
 #define A_TO_FLOAT(x) bf16_to_fp32(uint32_t(x))

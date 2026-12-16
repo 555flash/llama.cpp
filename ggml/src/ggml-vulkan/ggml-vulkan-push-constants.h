@@ -57,11 +57,6 @@ static_assert(sizeof(vk_mat_mat_push_constants) <= 128);
 struct vk_matmul_reduce_push_constants {
     uint32_t ne;
     uint32_t k_num;
-};
-
-struct vk_matmul_reduce_bf16_push_constants {
-    uint32_t ne;
-    uint32_t k_num;
     // bf16-dst reduce only, see vk_mat_mat_push_constants
     uint32_t scale_ne0;
 };

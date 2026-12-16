@@ -3959,10 +3959,10 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
     // bf16 stores are software (uint16_t + fp32_to_bf16), no device feature needed;
     // native variants declare bfloat16_t and require shaderBFloat16Type
     if (device->bf16_native) {
-        ggml_vk_create_pipeline(device, device->pipeline_matmul_split_k_reduce_bf16, "split_k_reduce_bf16", split_k_reduce_bf16_native_len, split_k_reduce_bf16_native_data, "main", 3, sizeof(vk_matmul_reduce_bf16_push_constants), {256 * 4, 1, 1}, {}, 1);
+        ggml_vk_create_pipeline(device, device->pipeline_matmul_split_k_reduce_bf16, "split_k_reduce_bf16", split_k_reduce_bf16_native_len, split_k_reduce_bf16_native_data, "main", 3, sizeof(vk_matmul_reduce_push_constants), {256 * 4, 1, 1}, {}, 1);
         ggml_vk_create_pipeline(device, device->pipeline_matmul_stream_k_fixup_bf16, "stream_k_fixup_bf16", stream_k_fixup_bf16_native_len, stream_k_fixup_bf16_native_data, "main", 3, sizeof(vk_mat_mat_stream_k_fixup_push_constants), {1, 32, 1}, {}, 1);
     } else {
-        ggml_vk_create_pipeline(device, device->pipeline_matmul_split_k_reduce_bf16, "split_k_reduce_bf16", split_k_reduce_bf16_len, split_k_reduce_bf16_data, "main", 3, sizeof(vk_matmul_reduce_bf16_push_constants), {256 * 4, 1, 1}, {}, 1);
+        ggml_vk_create_pipeline(device, device->pipeline_matmul_split_k_reduce_bf16, "split_k_reduce_bf16", split_k_reduce_bf16_len, split_k_reduce_bf16_data, "main", 3, sizeof(vk_matmul_reduce_push_constants), {256 * 4, 1, 1}, {}, 1);
         ggml_vk_create_pipeline(device, device->pipeline_matmul_stream_k_fixup_bf16, "stream_k_fixup_bf16", stream_k_fixup_bf16_len, stream_k_fixup_bf16_data, "main", 3, sizeof(vk_mat_mat_stream_k_fixup_push_constants), {1, 32, 1}, {}, 1);
     }
     ggml_vk_create_pipeline(device, device->pipeline_flash_attn_split_k_reduce, "fa_split_k_reduce", fa_split_k_reduce_len, fa_split_k_reduce_data, "main", 3, sizeof(vk_op_flash_attn_split_k_reduce_push_constants), {1, device->subgroup_size, 1}, {device->subgroup_size, 8}, 1, true);
@@ -7464,12 +7464,12 @@ void ggml_vk_matmul(
     if (dst_type == GGML_TYPE_BF16) {
         vk_pipeline reduce_pipeline = ctx->device->pipeline_matmul_split_k_reduce_bf16;
         ggml_pipeline_request_descriptor_sets(ctx, reduce_pipeline, 1);
-        const vk_matmul_reduce_bf16_push_constants pc2 = { (uint32_t)(m * n * batch), split_k, scale.ne0 };
+        const vk_matmul_reduce_push_constants pc2 = { (uint32_t)(m * n * batch), split_k, scale.ne0 };
         ggml_vk_dispatch_pipeline(ctx, subctx, reduce_pipeline, { split_k_buffer, d, scale_sb }, pc2, { m * n * batch, 1, 1 });
     } else {
         vk_pipeline reduce_pipeline = ctx->device->pipeline_matmul_split_k_reduce;
         ggml_pipeline_request_descriptor_sets(ctx, reduce_pipeline, 1);
-        const std::array<uint32_t, 2> pc2 = { (uint32_t)(m * n * batch), split_k };
+        const vk_matmul_reduce_push_constants pc2 = { (uint32_t)(m * n * batch), split_k, 0 };
         ggml_vk_dispatch_pipeline(ctx, subctx, reduce_pipeline, { split_k_buffer, d }, pc2, { m * n * batch, 1, 1 });
     }
     ctx->prealloc_split_k_need_sync = true;
@@ -12448,7 +12448,7 @@ static void ggml_vk_op_f32(ggml_backend_vk_context * ctx, vk_context& subctx, co
                 if (hp.split_k > 1) {
                     ggml_vk_sync_buffers(ctx, subctx);
                     const uint32_t ne = (uint32_t)ggml_nelements(dst);
-                    const std::array<uint32_t, 2> reduce_pc = { ne, hp.split_k };
+                    const vk_matmul_reduce_push_constants reduce_pc = { ne, hp.split_k, 0 };
                     ggml_vk_dispatch_pipeline(ctx, subctx, ctx->device->pipeline_matmul_split_k_reduce, { out_buf, dst_buf }, reduce_pc, { ne, 1, 1 });
                     ctx->prealloc_split_k_need_sync = true;
                 }
@@ -12516,7 +12516,7 @@ static void ggml_vk_op_f32(ggml_backend_vk_context * ctx, vk_context& subctx, co
             ggml_pipeline_request_descriptor_sets(ctx, ctx->device->pipeline_matmul_split_k_reduce, 1);
             ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { src0_buf, src1_buf, scratch }, pc, elements);
             ggml_vk_sync_buffers(ctx, subctx);
-            const std::array<uint32_t, 2> reduce_pc = { ne, split_k };
+            const vk_matmul_reduce_push_constants reduce_pc = { ne, split_k, 0 };
             ggml_vk_dispatch_pipeline(ctx, subctx, ctx->device->pipeline_matmul_split_k_reduce, { scratch, dst_buf }, reduce_pc, { ne, 1, 1 });
             ctx->prealloc_split_k_need_sync = true;
             return;
@@ -16623,6 +16623,9 @@ bool ggml_vk_can_fuse(const ggml_backend_vk_context * ctx, const struct ggml_cgr
 
         // mat-vec only
         if (ggml_nrows(mul) != 1) {
+            return false;
+        }
+        if (mul->type == GGML_TYPE_BF16) {
             return false;
         }
         // shaders assume the types match
